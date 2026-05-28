@@ -129,18 +129,19 @@ SUBREDDITS_BY_COUNTRY = {
     "india": ["india", "IndiaFinance"],
     "in": ["india", "IndiaFinance"],
     "russia": ["pikabu"],
-    "ru": ["pikabu"]
+    "ru": ["pikabu"],
 }
+
 
 async def collect_reddit_news(country: str, limit: int = 15) -> List[Dict[str, Any]]:
     country_lower = country.lower().strip()
     subreddits = SUBREDDITS_BY_COUNTRY.get(country_lower, ["news", "worldnews"])
     articles = []
-    
+
     headers = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     }
-    
+
     async with httpx.AsyncClient() as client:
         for sub in subreddits:
             url = f"https://www.reddit.com/r/{sub}/new/.rss"
@@ -151,37 +152,48 @@ async def collect_reddit_news(country: str, limit: int = 15) -> List[Dict[str, A
                     feed = feedparser.parse(response.text)
                     for entry in feed.entries:
                         pub_date = None
-                        if hasattr(entry, 'updated_parsed') and entry.updated_parsed:
+                        if hasattr(entry, "updated_parsed") and entry.updated_parsed:
                             pub_date = datetime(*entry.updated_parsed[:6])
                         else:
                             pub_date = datetime.utcnow()
-                            
-                        articles.append({
-                            "title": entry.title,
-                            "source_url": entry.link,
-                            "source_type": f"Reddit-тренд (/r/{sub})",
-                            "news_date": pub_date.date() if pub_date else datetime.utcnow().date(),
-                            "pub_date_str": pub_date.strftime("%Y-%m-%d") if pub_date else "unknown",
-                            "summary": entry.summary if hasattr(entry, 'summary') else "",
-                            "body": ""
-                        })
+
+                        articles.append(
+                            {
+                                "title": entry.title,
+                                "source_url": entry.link,
+                                "source_type": f"Reddit-тренд (/r/{sub})",
+                                "news_date": pub_date.date()
+                                if pub_date
+                                else datetime.utcnow().date(),
+                                "pub_date_str": pub_date.strftime("%Y-%m-%d")
+                                if pub_date
+                                else "unknown",
+                                "summary": entry.summary
+                                if hasattr(entry, "summary")
+                                else "",
+                                "body": "",
+                            }
+                        )
             except Exception as e:
                 logger.warning(f"Failed to fetch Reddit RSS for /r/{sub}: {str(e)}")
-                
+
     return articles[:limit]
 
-async def collect_gnews(country: str, query: str, language: str, limit: int = 10) -> List[Dict[str, Any]]:
+
+async def collect_gnews(
+    country: str, query: str, language: str, limit: int = 10
+) -> List[Dict[str, Any]]:
     apikey = getattr(settings, "GNEWS_API_KEY", None)
     if not apikey:
         return []
-        
+
     config = GEO_CONFIGS.get(country.lower().strip()) or {"hl": "en", "gl": "US"}
     lang = language or config.get("hl", "en")
     gl = config.get("gl", "US")
-    
+
     encoded_q = urllib.parse.quote(query)
     url = f"https://gnews.io/api/v4/search?q={encoded_q}&lang={lang}&country={gl}&max={limit}&apikey={apikey}"
-    
+
     articles = []
     try:
         logger.info(f"Querying GNews API for: {query}")
@@ -197,30 +209,39 @@ async def collect_gnews(country: str, query: str, language: str, limit: int = 10
                             pub_date = datetime.strptime(pub_str, "%Y-%m-%dT%H:%M:%SZ")
                         except Exception:
                             pub_date = datetime.utcnow()
-                    
-                    articles.append({
-                        "title": art.get("title", ""),
-                        "source_url": art.get("url", ""),
-                        "source_type": f"GNews API ({art.get('source', {}).get('name', 'СМИ')})",
-                        "news_date": pub_date.date() if pub_date else datetime.utcnow().date(),
-                        "pub_date_str": pub_date.strftime("%Y-%m-%d") if pub_date else "unknown",
-                        "summary": art.get("description", ""),
-                        "body": art.get("content", "")
-                    })
+
+                    articles.append(
+                        {
+                            "title": art.get("title", ""),
+                            "source_url": art.get("url", ""),
+                            "source_type": f"GNews API ({art.get('source', {}).get('name', 'СМИ')})",
+                            "news_date": pub_date.date()
+                            if pub_date
+                            else datetime.utcnow().date(),
+                            "pub_date_str": pub_date.strftime("%Y-%m-%d")
+                            if pub_date
+                            else "unknown",
+                            "summary": art.get("description", ""),
+                            "body": art.get("content", ""),
+                        }
+                    )
     except Exception as e:
         logger.error(f"Error querying GNews API: {str(e)}")
-        
+
     return articles
 
-async def collect_newsapi(query: str, language: str, limit: int = 10) -> List[Dict[str, Any]]:
+
+async def collect_newsapi(
+    query: str, language: str, limit: int = 10
+) -> List[Dict[str, Any]]:
     apikey = getattr(settings, "NEWSAPI_API_KEY", None)
     if not apikey:
         return []
-        
+
     lang = language or "en"
     encoded_q = urllib.parse.quote(query)
     url = f"https://newsapi.org/v2/everything?q={encoded_q}&language={lang}&pageSize={limit}&apiKey={apikey}"
-    
+
     articles = []
     try:
         logger.info(f"Querying NewsAPI.org for: {query}")
@@ -233,23 +254,32 @@ async def collect_newsapi(query: str, language: str, limit: int = 10) -> List[Di
                     pub_str = art.get("publishedAt")
                     if pub_str:
                         try:
-                            pub_date = datetime.strptime(pub_str[:19], "%Y-%m-%dT%H:%M:%S")
+                            pub_date = datetime.strptime(
+                                pub_str[:19], "%Y-%m-%dT%H:%M:%S"
+                            )
                         except Exception:
                             pub_date = datetime.utcnow()
-                            
-                    articles.append({
-                        "title": art.get("title", ""),
-                        "source_url": art.get("url", ""),
-                        "source_type": f"NewsAPI ({art.get('source', {}).get('name', 'СМИ')})",
-                        "news_date": pub_date.date() if pub_date else datetime.utcnow().date(),
-                        "pub_date_str": pub_date.strftime("%Y-%m-%d") if pub_date else "unknown",
-                        "summary": art.get("description", ""),
-                        "body": art.get("content", "")
-                    })
+
+                    articles.append(
+                        {
+                            "title": art.get("title", ""),
+                            "source_url": art.get("url", ""),
+                            "source_type": f"NewsAPI ({art.get('source', {}).get('name', 'СМИ')})",
+                            "news_date": pub_date.date()
+                            if pub_date
+                            else datetime.utcnow().date(),
+                            "pub_date_str": pub_date.strftime("%Y-%m-%d")
+                            if pub_date
+                            else "unknown",
+                            "summary": art.get("description", ""),
+                            "body": art.get("content", ""),
+                        }
+                    )
     except Exception as e:
         logger.error(f"Error querying NewsAPI.org: {str(e)}")
-        
+
     return articles
+
 
 async def collect_news(
     country: str,
@@ -265,9 +295,7 @@ async def collect_news(
     queries = (
         search_queries
         if (search_queries and len(search_queries) > 0)
-        else DEFAULT_LOCALIZED_QUERIES.get(
-            lang_key, DEFAULT_LOCALIZED_QUERIES["en"]
-        )
+        else DEFAULT_LOCALIZED_QUERIES.get(lang_key, DEFAULT_LOCALIZED_QUERIES["en"])
     )
 
     # 2. Query GNews / NewsAPI if credentials are available

@@ -190,6 +190,7 @@ class TelegramBot:
 
             # Sync to Airtable
             from app.services.airtable_sync import sync_issue_to_airtable
+
             airtable_url = await sync_issue_to_airtable(issue)
 
             # Format report summary
@@ -222,9 +223,7 @@ class TelegramBot:
                 f"🔗 [Открыть полный отчет на дашборде]({app_url}/issue/{issue.id})"
             )
             if airtable_url:
-                msg_lines.append(
-                    f"📊 [Открыть базу в Airtable]({airtable_url})"
-                )
+                msg_lines.append(f"📊 [Открыть базу в Airtable]({airtable_url})")
 
             await self.send_message(chat_id, "\n".join(msg_lines))
 

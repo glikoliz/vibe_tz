@@ -216,9 +216,11 @@ async def sync_and_notify_task(issue_id: int, app_base_url: str):
 
         logger.info(f"Starting background Airtable sync for Issue #{issue.id}...")
         airtable_url = await sync_issue_to_airtable(issue)
-        
+
         logger.info(f"Sending telegram notification for Issue #{issue.id}...")
-        await send_telegram_notification(issue, app_base_url=app_base_url, airtable_url=airtable_url)
+        await send_telegram_notification(
+            issue, app_base_url=app_base_url, airtable_url=airtable_url
+        )
     except Exception as e:
         logger.error(f"Error in sync_and_notify_task: {str(e)}")
     finally:
