@@ -1,0 +1,559 @@
+{% extends "base.html" %}
+
+{% block title %}Выпуск #{{ issue.id }} по GEO {{ issue.geo.country }} | {{ settings.APP_NAME }}{% endblock %}
+
+{% block content %}
+{% macro render_risk_cell(risk_text) %}
+    {% if risk_text %}
+        {% if '–' in risk_text %}
+            {% set parts = risk_text.split('–', 1) %}
+        {% elif '-' in risk_text %}
+            {% set parts = risk_text.split('-', 1) %}
+        {% else %}
+            {% set parts = [risk_text, ''] %}
+        {% endif %}
+        
+        {% set level = parts[0]|trim %}
+        {% set desc = parts[1]|trim %}
+        
+        {% set badge_class = 'badge-evergreen' %}
+        {% if 'низк' in level|lower or 'нет' in level|lower or 'низко' in level|lower %}
+            {% set badge_class = 'badge-money' %}
+        {% elif 'средн' in level|lower or 'умерен' in level|lower %}
+            {% set badge_class = 'badge-fear' %}
+        {% elif 'высок' in level|lower or 'критич' in level|lower %}
+            {% set badge_class = 'badge-crisis' %}
+        {% endif %}
+        
+        <div style="display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-start;">
+            <span class="badge {{ badge_class }}" style="text-transform: none; white-space: nowrap;">
+                {{ level }}
+            </span>
+            {% if desc %}
+            <span style="font-size: 0.8rem; color: var(--text-secondary); line-height: 1.3; font-weight: 400;">
+                {{ desc }}
+            </span>
+            {% endif %}
+        </div>
+    {% else %}
+        <span class="badge badge-money" style="text-transform: none;">Низкий</span>
+    {% endif %}
+{% endmacro %}
+
+<!-- Back to Dashboard -->
+<div style="margin-bottom: 1.5rem;">
+    <a href="/?geo_id={{ issue.geo_id }}" style="font-weight: 600; display: inline-flex; align-items: center; gap: 0.5rem; color: var(--text-secondary);">
+        ← Назад в дашборд GEO
+    </a>
+</div>
+
+<!-- Header (Шапка) -->
+<div class="report-header card">
+    <div class="report-title-section">
+        <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+            <h1 style="font-size: 2rem;">Выпуск #{{ issue.id }}: {{ issue.geo.country }}</h1>
+            <span class="badge badge-opportunity">{{ issue.geo.language.upper() }}</span>
+            <span class="badge {% if issue.status == 'published' %}badge-opportunity{% else %}badge-evergreen{% endif %}">{{ issue.status }}</span>
+        </div>
+        
+        <div class="report-meta">
+            <div class="meta-item">
+                📅 <strong>Период новостей:</strong> <span>{{ issue.period_start }} &mdash; {{ issue.period_end }}</span>
+            </div>
+            <div class="meta-item">
+                👤 <strong>Тимлид:</strong> <span>{{ issue.responsible_lead }}</span>
+            </div>
+            <div class="meta-item">
+                🕒 <strong>Создано:</strong> <span>{{ issue.created_at.strftime('%Y-%m-%d %H:%M') }}</span>
+            </div>
+            {% if issue.prev_issue_id %}
+            <div class="meta-item">
+                🔗 <strong>Предыдущий выпуск:</strong> <a href="/issue/{{ issue.prev_issue_id }}">Выпуск #{{ issue.prev_issue_id }}</a>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% if settings.AIRTABLE_BASE_ID %}
+    <div>
+        <a href="https://airtable.com/{{ settings.AIRTABLE_BASE_ID }}" target="_blank" class="btn btn-secondary" style="color: var(--text-primary); text-shadow: none;">
+            🔗 Открыть в Airtable
+        </a>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Блок обратной связи из прошлого (если есть) -->
+{% if past_feedback_summary %}
+<div class="card" style="margin-bottom: 2rem; border-left: 4px solid var(--accent-green); background: rgba(0, 255, 135, 0.02);">
+    <h3 style="font-size: 1.1rem; color: var(--accent-green); margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
+        📈 Обратная связь по прошлым выпускам
+    </h3>
+    <p style="color: var(--text-secondary); font-size: 0.9rem;">
+        AI учёл данные фидбека при генерации этого выпуска. Конвертящие углы были усилены, неэффективные заходы исключены.
+    </p>
+    <div style="margin-top: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem;">
+        {% for fb in past_feedback_summary %}
+        <div style="font-size: 0.85rem; padding: 0.5rem; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid var(--border-color);">
+            💰 <strong>Идея #{{ fb.angle.idea_number if fb.angle else "Общее" }}</strong> ({{ fb.result }}): "{{ fb.comment }}"
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<!-- Tabs Navigation -->
+<div class="tab-navigation">
+    <button class="tab-btn active" onclick="openTab(event, 'recommendations')">🎯 Рекомендации & Топ-5</button>
+    <button class="tab-btn" onclick="openTab(event, 'angles')">💡 Идеи & Углы ({{ angles|length }})</button>
+    <button class="tab-btn" onclick="openTab(event, 'raw-news')">📰 Сырые инфоповоды ({{ issue.info_reasons|length }})</button>
+    <button class="tab-btn" onclick="openTab(event, 'risks')">🛡️ Анализ рисков</button>
+    <button class="tab-btn" onclick="openTab(event, 'urgency-schedules')">🔥 Срочность</button>
+    <button class="tab-btn" onclick="openTab(event, 'feedback')">💬 Фидбек</button>
+</div>
+
+<!-- Tab 1: Recommendations (Блок 4) -->
+<div id="recommendations" class="tab-content active">
+    <div style="margin-bottom: 2rem;">
+        <h2 style="font-size: 1.6rem; margin-bottom: 0.5rem;">🎯 Топ-5 приоритетных идей для тестирования</h2>
+        <p style="color: var(--text-secondary);">
+            Выбранный тимлидом шорт-лист идей, имеющих наибольшую свежесть, силу триггеров и точное соответствие офферу.
+        </p>
+    </div>
+
+    <div class="recs-container">
+        {% set ns = namespace(count=0) %}
+        {% for angle in angles %}
+            {% if angle.is_top5 and ns.count < 5 %}
+                {% set ns.count = ns.count + 1 %}
+                <div class="card rec-card">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem;">
+                        <div>
+                            <span class="badge badge-priority-A" style="margin-right: 0.5rem;">Идея #{{ angle.idea_number }}</span>
+                            <span class="badge badge-opportunity">{{ angle.creative_type }}</span>
+                        </div>
+                        <span class="badge badge-money">Топ-{{ ns.count }} к тесту</span>
+                    </div>
+                    
+                    <div class="rec-grid">
+                        <div>
+                            <h3 style="font-size: 1.2rem; margin-bottom: 0.75rem; color: var(--text-primary);">
+                                Угол: {{ angle.formulation }}
+                            </h3>
+                            <p style="color: var(--text-secondary); margin-bottom: 0.75rem; font-size: 0.95rem;">
+                                🔗 <strong>Связь с оффером:</strong> {{ angle.offer_connection }}
+                            </p>
+                            <p style="color: var(--text-secondary); margin-bottom: 0.75rem; font-size: 0.95rem;">
+                                💔 <strong>Боль аудитории:</strong> {{ angle.target_pain }}
+                            </p>
+                            <div style="background: rgba(255, 242, 0, 0.03); border: 1px solid rgba(246, 211, 101, 0.2); border-radius: 8px; padding: 0.75rem; margin-top: 1rem; font-size: 0.85rem; color: var(--text-secondary);">
+                                💡 <strong>Обоснование топа:</strong> {{ angle.top5_reasoning }}
+                            </div>
+                        </div>
+                        
+                        <div class="rec-headlines">
+                            <h4 style="font-size: 0.9rem; text-transform: uppercase; color: var(--text-primary); margin-bottom: 0.5rem; letter-spacing: 0.05em;">
+                                📢 Промо-заголовки
+                            </h4>
+                            <div class="headline-list">
+                                {% for headline in angle.headlines %}
+                                <div class="headline-item">
+                                    <p style="color: var(--text-primary); font-size: 0.95rem; font-weight: 500;">
+                                        &ldquo;{{ headline.text }}&rdquo;
+                                    </p>
+                                    <div style="display: flex; gap: 0.5rem; margin-top: 0.25rem; font-size: 0.75rem;">
+                                        <span style="color: var(--accent-cyan);">{{ headline.format }}</span>
+                                        <span style="color: var(--text-muted);">| {{ headline.char_length }} симв.</span>
+                                    </div>
+                                </div>
+                                {% else %}
+                                <p style="color: var(--text-muted); font-size: 0.85rem;">Заголовки не сгенерированы</p>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            {% endif %}
+        {% endfor %}
+        
+        {% if ns.count == 0 %}
+        <div class="card" style="text-align: center; padding: 3rem; color: var(--text-muted);">
+            Не найдено выделенных Топ-5 рекомендаций в этом выпуске.
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Tab 2: Angles & Headlines (Блок 2, 3) -->
+<div id="angles" class="tab-content">
+    <div style="margin-bottom: 2rem;">
+        <h2 style="font-size: 1.6rem; margin-bottom: 0.5rem;">💡 Связки: Инфоповод → Угол → Оффер</h2>
+        <p style="color: var(--text-secondary);">
+            Полный перечень маркетинговых углов для тестов с привязкой к конкретным новостям и форматам креативов.
+        </p>
+    </div>
+
+    <div class="table-responsive">
+        <table style="table-layout: auto;">
+            <thead>
+                <tr>
+                    <th style="width: 80px; vertical-align: top;">Идея #</th>
+                    <th style="vertical-align: top;">Инфоповод</th>
+                    <th style="vertical-align: top;">Угол & Оффер</th>
+                    <th style="vertical-align: top;">Боль / Тип</th>
+                    <th style="width: 100px; vertical-align: top;">Приоритет</th>
+                    <th style="width: 320px; min-width: 320px; vertical-align: top;">Заголовки к углу</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for angle in angles %}
+                <tr>
+                    <td style="vertical-align: top;"><strong>#{{ angle.idea_number }}</strong></td>
+                    <td style="vertical-align: top;">
+                        <span style="color: var(--text-primary); font-weight: 600;">{{ angle.info_reason.title }}</span>
+                        <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">
+                            {{ angle.info_reason.category }}
+                        </div>
+                    </td>
+                    <td style="vertical-align: top;">
+                        <div style="color: var(--text-primary); font-weight: 500;">{{ angle.formulation }}</div>
+                        <div style="font-size: 0.85rem; color: var(--accent-cyan); margin-top: 0.4rem; padding-left: 0.5rem; border-left: 2px solid var(--accent-cyan);">
+                            🎯 Оффер: {{ angle.offer_connection }}
+                        </div>
+                    </td>
+                    <td style="vertical-align: top;">
+                        <div style="font-size: 0.85rem; color: var(--text-secondary);">{{ angle.target_pain }}</div>
+                        <span class="badge badge-opportunity" style="font-size: 0.65rem; margin-top: 0.4rem;">
+                            {{ angle.creative_type }}
+                        </span>
+                    </td>
+                    <td style="vertical-align: top;">
+                        <span class="badge badge-priority-{{ angle.test_priority }}">
+                            {{ angle.test_priority }}
+                        </span>
+                    </td>
+                    <td style="width: 320px; min-width: 320px; vertical-align: top;">
+                        <details style="cursor: pointer;">
+                            <summary style="font-size: 0.85rem; color: var(--accent-cyan); outline: none;">
+                                Показать заголовки ({{ angle.headlines|length }})
+                            </summary>
+                            <div style="padding-top: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; width: 300px; max-width: 100%;">
+                                {% for headline in angle.headlines %}
+                                <div style="font-size: 0.85rem; padding: 0.4rem; background: rgba(255,255,255,0.03); border-radius: 6px; border: 1px solid var(--border-color); white-space: normal;">
+                                    &ldquo;{{ headline.text }}&rdquo;
+                                    <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.2rem;">
+                                        Формат: {{ headline.format }} ({{ headline.char_length }} зн.)
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </details>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Tab 3: Raw News (Блок 1) -->
+<div id="raw-news" class="tab-content">
+    <div style="margin-bottom: 2rem;">
+        <h2 style="font-size: 1.6rem; margin-bottom: 0.5rem;">📰 Собранные сырые инфоповоды</h2>
+        <p style="color: var(--text-secondary);">
+            Актуальные события конкретного GEO за последние 5–7 дней, отсортированные по уровню маркетинговой ценности.
+        </p>
+    </div>
+
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr>
+                    <th>Инфоповод / Источник</th>
+                    <th>Дата</th>
+                    <th>Категория</th>
+                    <th>Краткое описание (2-3 предложения)</th>
+                    <th>Триггер</th>
+                    <th>Актуальность</th>
+                    <th>Оценка</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ir in issue.info_reasons|sort(attribute='relevance_score', reverse=true) %}
+                <tr>
+                    <td>
+                        {% if ir.source_url %}
+                        <a href="{{ ir.source_url }}" target="_blank" style="font-weight: 600; color: var(--text-primary); display: block;">
+                            {{ ir.title }} 🔗
+                        </a>
+                        {% else %}
+                        <span style="font-weight: 600; color: var(--text-primary);">{{ ir.title }}</span>
+                        {% endif %}
+                        <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">
+                            Источник: {{ ir.source_type }}
+                        </div>
+                    </td>
+                    <td>
+                        <span style="color: var(--text-secondary); font-size: 0.85rem; white-space: nowrap;">
+                            {{ ir.news_date.strftime('%Y-%m-%d') if ir.news_date else 'Неизвестно' }}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="badge" style="background: rgba(255,255,255,0.05); color: var(--text-primary);">
+                            {{ ir.category }}
+                        </span>
+                    </td>
+                    <td style="max-width: 400px; font-size: 0.85rem; line-height: 1.5;">
+                        {{ ir.description }}
+                    </td>
+                    <td>
+                        <span class="badge badge-{{ ir.emotional_trigger }}">
+                            {{ ir.emotional_trigger }}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="badge {% if ir.urgency == 'срочно 24-48ч' %}badge-urgent{% else %}badge-week{% endif %}">
+                            {{ ir.urgency }}
+                        </span>
+                    </td>
+                    <td>
+                        <strong style="color: var(--accent-cyan); font-size: 1.1rem;">{{ ir.relevance_score }}</strong>/10
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Tab 4: Risks (Блок 5) -->
+<div id="risks" class="tab-content">
+    <div style="margin-bottom: 2rem;">
+        <h2 style="font-size: 1.6rem; margin-bottom: 0.5rem;">🛡️ Оценка юридических и технических рисков</h2>
+        <p style="color: var(--text-secondary);">
+            Анализ возможных блокировок на рекламных площадках, рисков аудиторного негатива и репутации по топовым инфоповодам.
+        </p>
+    </div>
+
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr>
+                    <th style="vertical-align: top; width: 25%;">Инфоповод</th>
+                    <th style="vertical-align: top; width: 18%;">Юридические риски</th>
+                    <th style="vertical-align: top; width: 22%;">Риск бана (FB/Google/TikTok)</th>
+                    <th style="vertical-align: top; width: 18%;">Негатив аудитории</th>
+                    <th style="vertical-align: top; width: 17%;">Репутационный риск</th>
+                    <th style="vertical-align: top; width: 15%;">Срок протухания</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ir in issue.info_reasons %}
+                    {% for risk in ir.risks %}
+                    <tr>
+                        <td style="vertical-align: top;">
+                            <strong>{{ ir.title }}</strong>
+                            <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">
+                                Категория: {{ ir.category }}
+                            </div>
+                        </td>
+                        <td style="vertical-align: top;">
+                            {{ render_risk_cell(risk.legal_risk) }}
+                        </td>
+                        <td style="vertical-align: top;">
+                            {{ render_risk_cell(risk.platform_ban_risk) }}
+                        </td>
+                        <td style="vertical-align: top;">
+                            {{ render_risk_cell(risk.audience_negative_risk) }}
+                        </td>
+                        <td style="vertical-align: top;">
+                            {{ render_risk_cell(risk.reputation_risk) }}
+                        </td>
+                        <td style="vertical-align: top;">
+                            {{ render_risk_cell(risk.expiry_note) }}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Tab 5: Urgency (Блок 6) -->
+<div id="urgency-schedules" class="tab-content">
+    <div style="margin-bottom: 2rem;">
+        <h2 style="font-size: 1.6rem; margin-bottom: 0.5rem;">⏳ Сводный список по срокам актуальности</h2>
+        <p style="color: var(--text-secondary);">
+            Распределение инфоповодов по уровню срочности для планирования запусков и тестов.
+        </p>
+    </div>
+
+    <div class="urgency-container">
+        <!-- 🔥 Срочно -->
+        <div class="urgency-column">
+            <h3>🔥 Срочно (Тестируем в течение 24-48 часов)</h3>
+            <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.5rem;">
+                Быстротечные скандалы, резкие скачки цен, горячие инфоповоды из социальных сетей. Требуют молниеносного запуска.
+            </p>
+            <div class="urgency-list">
+                {% set ns_urgent = namespace(empty=true) %}
+                {% for ir in issue.info_reasons %}
+                    {% if ir.urgency == 'срочно 24-48ч' %}
+                        {% set ns_urgent.empty = false %}
+                        <div class="card" style="padding: 1rem; border-color: rgba(255, 8, 68, 0.2); background: rgba(255, 8, 68, 0.02);">
+                            <h4 style="font-size: 1rem; margin-bottom: 0.4rem; color: var(--text-primary);">{{ ir.title }}</h4>
+                            <p style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.5rem;">{{ ir.description }}</p>
+                            <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted);">
+                                <span>Триггер: {{ ir.emotional_trigger }}</span>
+                                <strong style="color: var(--accent-pink);">Срочно</strong>
+                            </div>
+                        </div>
+                    {% endif %}
+                {% endfor %}
+                {% if ns_urgent.empty %}
+                <div style="text-align: center; padding: 2rem; color: var(--text-muted); font-size: 0.9rem;">
+                    Нет горячих срочных тем в этом выпуске.
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- ⏳ Можно позже -->
+        <div class="urgency-column">
+            <h3>⏳ Можно позже (Вечные темы / evergreen)</h3>
+            <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.5rem;">
+                Системные проблемы, долгосрочные изменения цен, налоги, вечные человеческие боли. Конвертят стабильно неделями.
+            </p>
+            <div class="urgency-list">
+                {% set ns_ever = namespace(empty=true) %}
+                {% for ir in issue.info_reasons %}
+                    {% if ir.urgency != 'срочно 24-48ч' %}
+                        {% set ns_ever.empty = false %}
+                        <div class="card" style="padding: 1rem; border-color: rgba(0, 242, 254, 0.1); background: rgba(0, 242, 254, 0.01);">
+                            <h4 style="font-size: 1rem; margin-bottom: 0.4rem; color: var(--text-primary);">{{ ir.title }}</h4>
+                            <p style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.5rem;">{{ ir.description }}</p>
+                            <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted);">
+                                <span>Триггер: {{ ir.emotional_trigger }}</span>
+                                <span style="color: var(--accent-cyan);">Вечно / Неделя</span>
+                            </div>
+                        </div>
+                    {% endif %}
+                {% endfor %}
+                {% if ns_ever.empty %}
+                <div style="text-align: center; padding: 2rem; color: var(--text-muted); font-size: 0.9rem;">
+                    Нет стабильных долговечных тем.
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Tab 6: Feedback -->
+<div id="feedback" class="tab-content">
+    <div class="feedback-box">
+        <h2 style="font-size: 1.6rem; margin-bottom: 0.5rem;">💬 Сбор обратной связи по выпуску</h2>
+        <p style="color: var(--text-secondary); font-size: 0.95rem;">
+            Укажите, какие углы и креативы дали наилучший результат в рекламе. AI проанализирует эти данные и улучшит качество последующих генераций.
+        </p>
+
+        <!-- Feedback Form -->
+        <form action="/feedback" method="post" class="feedback-form">
+            <input type="hidden" name="issue_id" value="{{ issue.id }}">
+            
+            <div class="form-group">
+                <label for="angle_id">Выберите Угол/Идею</label>
+                <select id="angle_id" name="angle_id" required>
+                    <option value="">-- Выбрать связку --</option>
+                    <option value="all">Общий отзыв по выпуску</option>
+                    {% for angle in angles %}
+                    <option value="{{ angle.id }}">Идея #{{ angle.idea_number }}: {{ angle.formulation[:60] }}...</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="result">Результат теста</label>
+                <select id="result" name="result" required>
+                    <option value="converted">🔥 Сконвертило (ROI+)</option>
+                    <option value="failed">❌ Слито в минус (ROI-)</option>
+                    <option value="neutral">⚖️ Около нуля</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="comment">Комментарий тимлида</label>
+                <input type="text" id="comment" name="comment" placeholder="Например: CTR 3.5%, ROI 45%, лид вышел по 1.2$" required>
+            </div>
+
+            <button type="submit" class="btn btn-primary">
+                Отправить
+            </button>
+        </form>
+
+        <!-- Past Feedbacks for this issue -->
+        <div class="feedback-list">
+            <h3 style="font-size: 1.1rem; color: var(--text-primary); margin-bottom: 1rem; border-top: 1px solid var(--border-color); padding-top: 1.5rem;">
+                📋 Зарегистрированные тесты по этому выпуску:
+            </h3>
+            
+            {% for fb in feedbacks %}
+            <div class="feedback-item">
+                <div class="feedback-item-header">
+                    <span>
+                        📅 {{ fb.created_at.strftime('%Y-%m-%d %H:%M') }}
+                    </span>
+                    <span class="badge {% if fb.result == 'converted' %}badge-money{% elif fb.result == 'failed' %}badge-crisis{% else %}badge-week{% endif %}">
+                        {{ fb.result }}
+                    </span>
+                </div>
+                <p style="color: var(--text-primary); margin-bottom: 0.25rem;">
+                    <strong>
+                        {% if fb.angle_id %}
+                        Связка Идея #{{ fb.angle.idea_number }}:
+                        {% else %}
+                        Общий отзыв:
+                        {% endif %}
+                    </strong> 
+                    {% if fb.angle_id and fb.angle %}
+                    {{ fb.angle.formulation }}
+                    {% endif %}
+                </p>
+                <p style="color: var(--text-secondary); italic: true; font-size: 0.95rem;">
+                    &ldquo;{{ fb.comment }}&rdquo;
+                </p>
+            </div>
+            {% else %}
+            <p style="color: var(--text-muted); font-size: 0.9rem; text-align: center; padding: 1.5rem 0;">
+                Тесты по этому выпуску ещё не зарегистрированы. Добавьте отзыв через форму выше!
+            </p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function openTab(evt, tabName) {
+        // Declare all variables
+        var i, tabcontent, tablinks;
+
+        // Get all elements with class="tab-content" and hide them
+        tabcontent = document.getElementsByClassName("tab-content");
+        for (i = 0; i < tabcontent.length; i++) {
+            tabcontent[i].classList.remove("active");
+        }
+
+        // Get all elements with class="tab-btn" and remove the class "active"
+        tablinks = document.getElementsByClassName("tab-btn");
+        for (i = 0; i < tablinks.length; i++) {
+            tablinks[i].classList.remove("active");
+        }
+
+        // Show the current tab, and add an "active" class to the button that opened the tab
+        document.getElementById(tabName).classList.add("active");
+        evt.currentTarget.classList.add("active");
+    }
+</script>
+{% endblock %}

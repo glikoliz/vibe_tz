@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+
+{% block title %}Дашборд | {{ settings.APP_NAME }}{% endblock %}
+
+{% block content %}
+{% set flags = {
+    'brazil': '🇧🇷',
+    'brasil': '🇧🇷',
+    'mexico': '🇲🇽',
+    'méxico': '🇲🇽',
+    'russia': '🇷🇺',
+    'россия': '🇷🇺',
+    'usa': '🇺🇸',
+    'united states': '🇺🇸',
+    'spain': '🇪🇸',
+    'испания': '🇪🇸',
+    'portugal': '🇵🇹',
+    'португалия': '🇵🇹',
+    'colombia': '🇨🇴',
+    'колумбия': '🇨🇴',
+    'peru': '🇵🇪',
+    'перу': '🇵🇪',
+    'chile': '🇨🇱',
+    'чили': '🇨🇱',
+    'argentina': '🇦🇷',
+    'аргентина': '🇦🇷',
+    'india': '🇮🇳',
+    'индия': '🇮🇳',
+    'indonesia': '🇮🇩',
+    'индонезия': '🇮🇩'
+} %}
+
+<div style="display: flex; flex-direction: column; gap: 1rem; margin-bottom: 2rem;">
+    <h1 style="font-size: 2.5rem; background: var(--gradient-primary); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+        Мониторинг инфоповодов
+    </h1>
+    <p style="color: var(--text-secondary); max-width: 800px;">
+        Автоматический сбор свежих новостей, локальных трендов и болей аудитории по целевым странам. Генерация маркетинговых углов, цепляющих заголовков и оценка рисков с помощью AI.
+    </p>
+</div>
+
+<div class="dashboard-grid">
+    <!-- Sidebar -->
+    <div class="sidebar">
+        <div class="sidebar-widget">
+            <h3 style="font-size: 1.1rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.75rem; color: var(--text-primary);">
+                📍 Выберите GEO
+            </h3>
+            <ul class="geo-list">
+                {% for g in geos %}
+                <li class="geo-item {% if active_geo and active_geo.id == g.id %}active{% endif %}">
+                    <a href="/?geo_id={{ g.id }}">
+                        <span>{{ flags.get(g.country|lower, '🌐') }} {{ g.country }} ({{ g.language.upper() }})</span>
+                        <span class="badge" style="background: rgba(255,255,255,0.05); color: var(--text-secondary); text-transform: none; padding: 0.1rem 0.5rem;">
+                            {{ g.issues|length }} вып.
+                        </span>
+                    </a>
+                </li>
+                {% else %}
+                <li style="color: var(--text-muted); font-size: 0.9rem; text-align: center; padding: 1rem 0;">
+                    Нет активных GEO
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <div class="sidebar-widget">
+            <h3 style="font-size: 1.1rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.75rem; color: var(--text-primary); margin-bottom: 1rem;">
+                ➕ Добавить GEO
+            </h3>
+            <form action="/geo" method="post" style="display: flex; flex-direction: column; gap: 0.75rem;">
+                <div class="form-group">
+                    <label for="country">Страна/GEO</label>
+                    <input type="text" id="country" name="country" placeholder="Например: Brazil" required>
+                </div>
+                <div class="form-group">
+                    <label for="language">Язык генерации</label>
+                    <select id="language" name="language">
+                        <option value="ru">Русский</option>
+                        <option value="pt">Португальский</option>
+                        <option value="es">Испанский</option>
+                        <option value="en">Английский</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="target_offers">Офферы (через запятую)</label>
+                    <input type="text" id="target_offers" name="target_offers" placeholder="Списание долгов, Авиатор, Похудение">
+                </div>
+                <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
+                    Добавить GEO
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Main Panel -->
+    <div class="main-panel">
+        {% if active_geo %}
+        <div class="card" style="margin-bottom: 2rem;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1.5rem;">
+                <div>
+                    <h2 style="font-size: 1.8rem; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.75rem;">
+                        {{ flags.get(active_geo.country|lower, '🌐') }} {{ active_geo.country }} 
+                        <span class="badge" style="background: rgba(0, 242, 254, 0.1); color: var(--accent-cyan);">{{ active_geo.language.upper() }}</span>
+                    </h2>
+                    <p style="color: var(--text-secondary); font-size: 0.95rem;">
+                        <strong>Целевые офферы:</strong> 
+                        {% for offer in active_geo_offers %}
+                            <span class="badge" style="background: rgba(255,255,255,0.05); color: var(--text-secondary); text-transform: none; margin-right: 0.25rem;">{{ offer }}</span>
+                        {% else %}
+                            <span style="color: var(--text-muted)">не заданы</span>
+                        {% endfor %}
+                    </p>
+                </div>
+                <div style="display: flex; gap: 0.75rem;">
+                    <form action="/geo/{{ active_geo.id }}/generate" method="post">
+                        <button type="submit" class="btn btn-primary" id="btn-generate">
+                            ✨ Сгенерировать выпуск
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- RSS settings collapsible or view -->
+            <div style="margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border-color); font-size: 0.85rem; color: var(--text-muted);">
+                <details>
+                    <summary style="cursor: pointer; font-weight: 600; color: var(--accent-cyan); margin-bottom: 0.5rem; outline: none; user-select: none;">
+                        ⚙️ Настройка источников и поисковых тем
+                    </summary>
+                    <form action="/geo/{{ active_geo.id }}/update" method="post" style="display: flex; flex-direction: column; gap: 0.75rem; margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.01); border: 1px solid var(--border-color); border-radius: 8px;">
+                        <div class="form-group" style="display: flex; flex-direction: column; gap: 0.25rem;">
+                            <label for="target_offers_edit" style="color: var(--text-primary); font-weight: 500;">Целевые офферы (через запятую)</label>
+                            <input type="text" id="target_offers_edit" name="target_offers" value="{{ active_geo_offers|join(', ') }}" style="width: 100%;" placeholder="Списание долгов, Авиатор, Похудение">
+                        </div>
+                        <div class="form-group" style="display: flex; flex-direction: column; gap: 0.25rem;">
+                            <label for="search_queries_edit" style="color: var(--text-primary); font-weight: 500;">Поисковые фразы для Google News (одна в строке)</label>
+                            <textarea id="search_queries_edit" name="search_queries" rows="3" style="width: 100%; font-family: monospace; padding: 0.5rem; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 6px;" placeholder="economia&#10;Lula&#10;crise">{{ active_geo_queries|join('\n') }}</textarea>
+                            <span style="font-size: 0.75rem; color: var(--text-muted);">Если пусто, используются дефолтные фразы ТЗ (finance, scandal, etc.).</span>
+                        </div>
+                        <div class="form-group" style="display: flex; flex-direction: column; gap: 0.25rem;">
+                            <label for="rss_sources_edit" style="color: var(--text-primary); font-weight: 500;">Собственные RSS-ленты (одна ссылка в строке)</label>
+                            <textarea id="rss_sources_edit" name="rss_sources" rows="3" style="width: 100%; font-family: monospace; padding: 0.5rem; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 6px;" placeholder="https://example.com/rss">{{ active_geo_rss|join('\n') }}</textarea>
+                            <span style="font-size: 0.75rem; color: var(--text-muted);">Если задано, AI будет собирать новости ТОЛЬКО из этих RSS-лент.</span>
+                        </div>
+                        <button type="submit" class="btn btn-secondary" style="align-self: flex-start; margin-top: 0.5rem;">
+                            Сохранить настройки
+                        </button>
+                    </form>
+                </details>
+            </div>
+        </div>
+
+        <h3 style="font-size: 1.3rem; margin-bottom: 1rem; color: var(--text-primary);">
+            🗂️ История выпусков по GEO
+        </h3>
+
+        <div class="table-responsive">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID Выпуска</th>
+                        <th>Период покрытия новостей</th>
+                        <th>Дата создания</th>
+                        <th>Ответственный</th>
+                        <th>Статус</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for issue in active_geo.issues|sort(attribute='created_at', reverse=true) %}
+                    <tr>
+                        <td><strong>Выпуск #{{ issue.id }}</strong></td>
+                        <td>{{ issue.period_start }} &mdash; {{ issue.period_end }}</td>
+                        <td>{{ issue.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                        <td>{{ issue.responsible_lead }}</td>
+                        <td>
+                            <span class="badge {% if issue.status == 'published' %}badge-opportunity{% else %}badge-evergreen{% endif %}">
+                                {{ issue.status }}
+                            </span>
+                        </td>
+                        <td>
+                            <a href="/issue/{{ issue.id }}" class="btn btn-secondary" style="padding: 0.4rem 0.8rem; font-size: 0.85rem; white-space: nowrap;">
+                                Открыть отчет
+                            </a>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="6" style="text-align: center; padding: 3rem; color: var(--text-muted);">
+                            Для этого GEO ещё не сгенерировано ни одного выпуска. Нажмите «Сгенерировать выпуск» выше!
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% else %}
+        <div class="card" style="text-align: center; padding: 4rem 2rem; display: flex; flex-direction: column; align-items: center; gap: 1.5rem;">
+            <div style="font-size: 4rem;">🧭</div>
+            <h2 style="font-size: 2rem;">Выберите целевое GEO для работы</h2>
+            <p style="color: var(--text-secondary); max-width: 500px; margin: 0 auto;">
+                Выберите одну из доступных стран в левой панели или добавьте новое GEO (например, Бразилия с офферами списания долгов), чтобы AI-агент собрал новости и подготовил промо-материалы.
+            </p>
+            <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                <span class="badge badge-opportunity">Сбор новостей</span>
+                <span class="badge badge-trust">Анализ болей</span>
+                <span class="badge badge-money">Генерация промо</span>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const genBtn = document.getElementById('btn-generate');
+    if (genBtn) {
+        genBtn.addEventListener('click', function() {
+            genBtn.innerHTML = '⏳ Собираем новости и запускаем LLM...';
+            genBtn.style.opacity = '0.7';
+            genBtn.style.pointerEvents = 'none';
+        });
+    }
+</script>
+{% endblock %}
